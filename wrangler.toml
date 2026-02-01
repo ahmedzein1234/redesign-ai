@@ -1,0 +1,37 @@
+name = "redesign-api"
+main = "src/index.ts"
+compatibility_date = "2024-06-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Account ID
+account_id = "30889833b758289ed11d528faad9b6fb"
+
+# D1 Database
+[[d1_databases]]
+binding = "DB"
+database_name = "redesign-db"
+database_id = "61e60d27-3f5d-4390-b1f0-05b8d5821524"
+
+# R2 Bucket
+[[r2_buckets]]
+binding = "ASSETS"
+bucket_name = "redesign-assets"
+
+# KV Namespace
+[[kv_namespaces]]
+binding = "CACHE"
+id = "5587f4dae6db4767b790dcfc69f4fa87"
+
+# Browser Rendering
+[browser]
+binding = "BROWSER"
+
+# Environment variables (non-secrets)
+[vars]
+ENVIRONMENT = "production"
+CF_ACCOUNT_ID = "30889833b758289ed11d528faad9b6fb"
+
+# Secrets (set via wrangler secret put):
+# - OPENROUTER_API_KEY
+# - CF_API_TOKEN
+# - API_SECRET_KEY

@@ -1,0 +1,22 @@
+{
+  "name": "redesign-ai",
+  "version": "1.0.0",
+  "description": "AI-powered website redesign automation tool",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrate": "wrangler d1 execute redesign-db --file=schema.sql",
+    "db:migrate:local": "wrangler d1 execute redesign-db --local --file=schema.sql"
+  },
+  "dependencies": {
+    "hono": "^4.4.0",
+    "zod": "^3.23.8",
+    "nanoid": "^5.0.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20240620.0",
+    "typescript": "^5.4.5",
+    "wrangler": "^3.60.0"
+  }
+}
