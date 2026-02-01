@@ -27,6 +27,10 @@ import { processChat } from './services/chat';
 import { calculatePerformanceScore } from './services/performance-scorer';
 import { generateMultiPageSite } from './services/multipage-generator';
 import { getFormHtml } from './templates/form';
+// Design Intelligence imports
+import { KnowledgeBase } from './services/knowledge-base';
+import { learnFromWebsite, learnFromBatch, learnFromDesignSystem, quickLearn, seedKnowledgeBase, ELITE_WEBSITES } from './services/design-crawler';
+import { generateWithIntelligence } from './services/enhanced-generator';
 
 // Extended options for redesign
 interface RedesignOptions {
@@ -830,6 +834,353 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
+// ============================================
+// DESIGN INTELLIGENCE API ENDPOINTS
+// ============================================
+
+// Get knowledge base stats
+app.get('/api/learn/stats', async (c) => {
+  const kb = new KnowledgeBase(c.env.DB);
+  const stats = await kb.getStats();
+
+  return c.json({
+    success: true,
+    data: stats,
+  });
+});
+
+// Learn from a single website
+app.post('/api/learn/website', async (c) => {
+  const body = await c.req.json();
+  const { url, source = 'custom' } = body;
+
+  if (!url) {
+    return c.json({ success: false, error: 'URL is required' }, 400);
+  }
+
+  const result = await learnFromWebsite(url, c.env, source);
+
+  return c.json({
+    success: result.success,
+    data: result,
+  });
+});
+
+// Learn from multiple websites in batch
+app.post('/api/learn/batch', async (c) => {
+  const body = await c.req.json();
+  const { urls, source = 'batch' } = body;
+
+  if (!urls || !Array.isArray(urls)) {
+    return c.json({ success: false, error: 'URLs array is required' }, 400);
+  }
+
+  // Process in background for large batches
+  if (urls.length > 5) {
+    c.executionCtx.waitUntil(learnFromBatch(urls, c.env, source));
+    return c.json({
+      success: true,
+      message: `Learning from ${urls.length} websites in background`,
+    });
+  }
+
+  const result = await learnFromBatch(urls, c.env, source);
+  return c.json({
+    success: true,
+    data: result,
+  });
+});
+
+// Quick learn from elite websites
+app.post('/api/learn/elite', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const limit = body.limit || 5;
+
+  // Start learning in background
+  c.executionCtx.waitUntil(quickLearn(c.env, limit));
+
+  return c.json({
+    success: true,
+    message: `Learning from ${limit} elite websites in background`,
+    websites: ELITE_WEBSITES.slice(0, limit),
+  });
+});
+
+// Learn from design systems (Apple HIG, Material Design)
+app.post('/api/learn/design-system', async (c) => {
+  const body = await c.req.json();
+  const { system } = body;
+
+  if (!system || !['apple-hig', 'material-design'].includes(system)) {
+    return c.json({
+      success: false,
+      error: 'Valid system required: apple-hig or material-design',
+    }, 400);
+  }
+
+  // Start learning in background
+  c.executionCtx.waitUntil(learnFromDesignSystem(system, c.env));
+
+  return c.json({
+    success: true,
+    message: `Learning from ${system} in background`,
+  });
+});
+
+// Seed knowledge base with essential patterns
+app.post('/api/learn/seed', async (c) => {
+  await seedKnowledgeBase(c.env.DB);
+
+  return c.json({
+    success: true,
+    message: 'Knowledge base seeded with essential patterns',
+  });
+});
+
+// Get learned patterns
+app.get('/api/patterns', async (c) => {
+  const kb = new KnowledgeBase(c.env.DB);
+
+  const category = c.req.query('category');
+  const industry = c.req.query('industry');
+  const limit = parseInt(c.req.query('limit') || '20');
+
+  const patterns = await kb.getPatterns({
+    category,
+    industry,
+    minQuality: 7,
+    limit,
+  });
+
+  return c.json({
+    success: true,
+    data: patterns,
+  });
+});
+
+// Get hero patterns
+app.get('/api/patterns/hero', async (c) => {
+  const kb = new KnowledgeBase(c.env.DB);
+
+  const layout = c.req.query('layout');
+  const industry = c.req.query('industry');
+  const limit = parseInt(c.req.query('limit') || '10');
+
+  const patterns = await kb.getHeroPatterns({
+    layout,
+    industry,
+    limit,
+  });
+
+  return c.json({
+    success: true,
+    data: patterns,
+  });
+});
+
+// Get color palettes
+app.get('/api/patterns/colors', async (c) => {
+  const kb = new KnowledgeBase(c.env.DB);
+
+  const mood = c.req.query('mood');
+  const industry = c.req.query('industry');
+  const limit = parseInt(c.req.query('limit') || '10');
+
+  const palettes = await kb.getColorPalettes({
+    mood,
+    industry,
+    limit,
+  });
+
+  return c.json({
+    success: true,
+    data: palettes,
+  });
+});
+
+// Get typography combos
+app.get('/api/patterns/typography', async (c) => {
+  const kb = new KnowledgeBase(c.env.DB);
+
+  const industry = c.req.query('industry');
+  const limit = parseInt(c.req.query('limit') || '10');
+
+  const combos = await kb.getTypographyCombos({
+    industry,
+    limit,
+  });
+
+  return c.json({
+    success: true,
+    data: combos,
+  });
+});
+
+// Get design principles
+app.get('/api/principles', async (c) => {
+  const kb = new KnowledgeBase(c.env.DB);
+
+  const source = c.req.query('source');
+  const category = c.req.query('category');
+  const limit = parseInt(c.req.query('limit') || '20');
+
+  const principles = await kb.getPrinciples({
+    source,
+    category,
+    limit,
+  });
+
+  return c.json({
+    success: true,
+    data: principles,
+  });
+});
+
+// Enhanced redesign with learned patterns
+app.post('/api/redesign/enhanced', async (c) => {
+  const body = await c.req.json();
+  const parsed = RedesignRequestSchema.parse(body);
+
+  const fullUrl = ensureProtocol(parsed.url);
+  const normalized = normalizeUrl(fullUrl);
+
+  // Create project
+  const projectId = generateProjectId();
+  let project = await createProject(c.env.DB, {
+    id: projectId,
+    url: fullUrl,
+    normalized_url: normalized,
+    business_type: parsed.business_type,
+  });
+
+  try {
+    // Step 1: Screenshot
+    await updateProject(c.env.DB, projectId, { status: 'screenshotting' });
+    const screenshot = await captureScreenshot(c.env, fullUrl);
+    const { key, url: screenshotUrl } = await storeScreenshot(
+      c.env.ASSETS,
+      projectId,
+      screenshot
+    );
+    await updateProject(c.env.DB, projectId, {
+      screenshot_key: key,
+      screenshot_url: screenshotUrl,
+    });
+
+    // Step 2: Scrape
+    await updateProject(c.env.DB, projectId, { status: 'scraping' });
+    let scrapedContent: string | undefined;
+    let branding: any;
+    try {
+      const scrapeResult = await scrapeWebsite(fullUrl);
+      scrapedContent = scrapeResult.allContent;
+      branding = scrapeResult.branding;
+    } catch (e) {
+      console.warn('Scraping failed:', e);
+    }
+
+    // Step 3: Analyze
+    await updateProject(c.env.DB, projectId, { status: 'analyzing' });
+    const screenshotBase64 = arrayBufferToBase64(screenshot.buffer);
+    const analysis = await analyzeWebsite(
+      c.env.OPENROUTER_API_KEY,
+      screenshotBase64,
+      parsed.business_type as any,
+      scrapedContent,
+      screenshot.contentType,
+      branding
+    );
+
+    await updateProject(c.env.DB, projectId, {
+      analysis_json: JSON.stringify(analysis),
+    });
+
+    // Step 4: Generate assets (SVG + AI Images via Nano Banana Pro)
+    await updateProject(c.env.DB, projectId, { status: 'generating_images' });
+    let generatedAssets: GeneratedAssets | undefined;
+    try {
+      const assetNeeds = determineAssetNeeds(analysis);
+      if (branding?.logos?.[0]) {
+        assetNeeds.logoReferenceImage = branding.logos[0];
+      }
+      // Pass NANOBANANA_API_KEY for AI image generation
+      generatedAssets = await generateAssets(
+        c.env.OPENROUTER_API_KEY,
+        analysis,
+        assetNeeds,
+        c.env.NANOBANANA_API_KEY,  // Nano Banana Pro for AI images
+        c.env.ASSETS,
+        projectId
+      );
+      await storeAssets(c.env.ASSETS, projectId, generatedAssets);
+      console.log('[Enhanced] Assets generated:', {
+        hasHeroImage: !!generatedAssets.heroImage,
+        hasTeamImage: !!generatedAssets.teamImage,
+        hasAboutImage: !!generatedAssets.aboutImage,
+        hasBackgrounds: !!generatedAssets.backgrounds,
+        hasIcons: !!generatedAssets.icons,
+      });
+    } catch (e) {
+      console.warn('Asset generation failed:', e);
+    }
+
+    // Step 5: Generate with intelligence (uses learned patterns)
+    await updateProject(c.env.DB, projectId, { status: 'generating' });
+    const html = await generateWithIntelligence(
+      c.env.OPENROUTER_API_KEY,
+      c.env.DB,
+      analysis,
+      generatedAssets
+    );
+
+    await updateProject(c.env.DB, projectId, { generated_html: html });
+
+    // Step 6: Validate
+    await updateProject(c.env.DB, projectId, { status: 'validating' });
+    const validation = validateHtml(html, analysis);
+    const performanceScore = calculatePerformanceScore(html);
+
+    await updateProject(c.env.DB, projectId, {
+      validation_passed: validation.passed ? 1 : 0,
+      validation_errors: JSON.stringify({
+        errors: validation.errors,
+        warnings: validation.warnings,
+      }),
+    });
+
+    // Step 7: Complete
+    const previewUrl = `/preview/${projectId}`;
+    await updateProject(c.env.DB, projectId, {
+      status: 'completed',
+      preview_url: previewUrl,
+      completed_at: new Date().toISOString(),
+    });
+
+    return c.json({
+      success: true,
+      data: {
+        id: projectId,
+        status: 'completed',
+        preview_url: previewUrl,
+        screenshot_url: screenshotUrl,
+        performance_score: performanceScore,
+        enhanced: true,
+      },
+    });
+  } catch (error) {
+    await updateProject(c.env.DB, projectId, {
+      status: 'failed',
+      error_message: error instanceof Error ? error.message : 'Unknown error',
+    });
+
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Processing failed',
+      data: { id: projectId },
+    }, 500);
+  }
+});
+
 // Add missing env types
 declare module './types' {
   interface Bindings {
@@ -837,5 +1188,384 @@ declare module './types' {
     CF_ACCOUNT_ID?: string;
   }
 }
+
+// ============================================
+// SKILLS & MODELS ADMIN API ENDPOINTS
+// ============================================
+
+import {
+  getAllSkills,
+  getSkillByName,
+  upsertSkill,
+  getAllModels,
+  getPrimaryModelForPurpose,
+  setModelAsPrimary,
+  updateModel,
+  createModel,
+  getSkillUsageStats,
+  type Skill,
+  type Model,
+} from './db/skills-queries';
+import { SkillsService } from './services/skills-service';
+
+// List all skills
+app.get('/api/admin/skills', async (c) => {
+  try {
+    const skills = await getAllSkills(c.env.DB);
+    return c.json({
+      success: true,
+      data: skills,
+      meta: { count: skills.length },
+    });
+  } catch (error) {
+    console.error('Failed to list skills:', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to list skills',
+    }, 500);
+  }
+});
+
+// Get single skill by name
+app.get('/api/admin/skills/:name', async (c) => {
+  const name = c.req.param('name');
+  try {
+    const skill = await getSkillByName(c.env.DB, name);
+    if (!skill) {
+      return c.json({ success: false, error: 'Skill not found' }, 404);
+    }
+    return c.json({ success: true, data: skill });
+  } catch (error) {
+    console.error('Failed to get skill:', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to get skill',
+    }, 500);
+  }
+});
+
+// Create or update a skill
+app.post('/api/admin/skills', async (c) => {
+  const body = await c.req.json();
+  const { name, category, content, prompt_templates, style_keywords, checklists, priority, is_active } = body;
+
+  if (!name || !category) {
+    return c.json({ success: false, error: 'name and category are required' }, 400);
+  }
+
+  try {
+    const skillId = await upsertSkill(c.env.DB, {
+      name,
+      category,
+      content: content || '',
+      prompt_templates: prompt_templates ? JSON.stringify(prompt_templates) : null,
+      style_keywords: style_keywords ? JSON.stringify(style_keywords) : null,
+      checklists: checklists ? JSON.stringify(checklists) : null,
+      priority,
+      is_active: is_active !== undefined ? (is_active ? 1 : 0) : 1,
+    });
+
+    return c.json({
+      success: true,
+      data: { id: skillId, name },
+      message: 'Skill created/updated successfully',
+    });
+  } catch (error) {
+    console.error('Failed to upsert skill:', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to create/update skill',
+    }, 500);
+  }
+});
+
+// Update skill by name
+app.put('/api/admin/skills/:name', async (c) => {
+  const name = c.req.param('name');
+  const body = await c.req.json();
+
+  try {
+    const existingSkill = await getSkillByName(c.env.DB, name);
+    if (!existingSkill) {
+      return c.json({ success: false, error: 'Skill not found' }, 404);
+    }
+
+    const skillId = await upsertSkill(c.env.DB, {
+      name,
+      category: body.category || existingSkill.category,
+      content: body.content !== undefined ? body.content : existingSkill.content,
+      prompt_templates: body.prompt_templates ? JSON.stringify(body.prompt_templates) : existingSkill.prompt_templates,
+      style_keywords: body.style_keywords ? JSON.stringify(body.style_keywords) : existingSkill.style_keywords,
+      checklists: body.checklists ? JSON.stringify(body.checklists) : existingSkill.checklists,
+      priority: body.priority !== undefined ? body.priority : existingSkill.priority,
+      is_active: body.is_active !== undefined ? (body.is_active ? 1 : 0) : existingSkill.is_active,
+    });
+
+    return c.json({
+      success: true,
+      data: { id: skillId, name },
+      message: 'Skill updated successfully',
+    });
+  } catch (error) {
+    console.error('Failed to update skill:', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to update skill',
+    }, 500);
+  }
+});
+
+// Get skill usage stats
+app.get('/api/admin/skills/usage/stats', async (c) => {
+  try {
+    const stats = await getSkillUsageStats(c.env.DB);
+    return c.json({ success: true, data: stats });
+  } catch (error) {
+    console.error('Failed to get skill usage stats:', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to get usage stats',
+    }, 500);
+  }
+});
+
+// Sync skills from bundled (force refresh from build-time skills)
+app.post('/api/admin/skills/sync', async (c) => {
+  try {
+    const skillsService = new SkillsService(c.env.DB, c.env.CACHE);
+
+    // Get all bundled skills and sync to DB
+    const bundledSkills = ['nanobanana-pro', 'premium-web-design', 'design-landing-page', 'website-redesign-complete', 'video-media-handling'];
+    const results: string[] = [];
+
+    for (const skillName of bundledSkills) {
+      try {
+        const skill = await skillsService.getSkill(skillName);
+        if (skill) {
+          // Upsert to DB from bundled
+          await upsertSkill(c.env.DB, {
+            name: skill.name,
+            category: skill.category,
+            content: skill.content || '',
+            prompt_templates: JSON.stringify(skill.promptTemplates),
+            style_keywords: JSON.stringify(skill.styleKeywords),
+            checklists: JSON.stringify(skill.checklists),
+            priority: skill.priority,
+            is_active: 1,
+          });
+          results.push(`Synced: ${skillName}`);
+        }
+      } catch (e) {
+        results.push(`Failed: ${skillName} - ${e instanceof Error ? e.message : 'Unknown error'}`);
+      }
+    }
+
+    return c.json({
+      success: true,
+      data: { synced: results },
+      message: `Synced ${results.filter(r => r.startsWith('Synced')).length} skills`,
+    });
+  } catch (error) {
+    console.error('Failed to sync skills:', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to sync skills',
+    }, 500);
+  }
+});
+
+// ============================================
+// MODELS ADMIN API ENDPOINTS
+// ============================================
+
+// List all models
+app.get('/api/admin/models', async (c) => {
+  try {
+    const models = await getAllModels(c.env.DB);
+    return c.json({
+      success: true,
+      data: models,
+      meta: { count: models.length },
+    });
+  } catch (error) {
+    console.error('Failed to list models:', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to list models',
+    }, 500);
+  }
+});
+
+// Get models by purpose
+app.get('/api/admin/models/purpose/:purpose', async (c) => {
+  const purpose = c.req.param('purpose');
+  try {
+    const model = await getPrimaryModelForPurpose(c.env.DB, purpose);
+    if (!model) {
+      return c.json({ success: false, error: 'No model found for purpose' }, 404);
+    }
+    return c.json({ success: true, data: model });
+  } catch (error) {
+    console.error('Failed to get model by purpose:', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to get model',
+    }, 500);
+  }
+});
+
+// Create a new model
+app.post('/api/admin/models', async (c) => {
+  const body = await c.req.json();
+  const {
+    provider,
+    model_id,
+    display_name,
+    purpose,
+    cost_per_1k_tokens,
+    cost_per_image,
+    max_tokens,
+    temperature_default,
+    is_primary,
+    fallback_model_id,
+  } = body;
+
+  if (!provider || !model_id || !display_name || !purpose) {
+    return c.json({
+      success: false,
+      error: 'provider, model_id, display_name, and purpose are required',
+    }, 400);
+  }
+
+  try {
+    const model = await createModel(c.env.DB, {
+      provider,
+      model_id,
+      display_name,
+      purpose,
+      cost_per_1k_tokens,
+      cost_per_image,
+      max_tokens,
+      temperature_default,
+      is_primary: is_primary ? 1 : 0,
+      fallback_model_id,
+    });
+
+    return c.json({
+      success: true,
+      data: model,
+      message: 'Model created successfully',
+    });
+  } catch (error) {
+    console.error('Failed to create model:', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to create model',
+    }, 500);
+  }
+});
+
+// Update a model
+app.put('/api/admin/models/:id', async (c) => {
+  const id = c.req.param('id');
+  const body = await c.req.json();
+
+  try {
+    const model = await updateModel(c.env.DB, id, {
+      display_name: body.display_name,
+      cost_per_1k_tokens: body.cost_per_1k_tokens,
+      cost_per_image: body.cost_per_image,
+      max_tokens: body.max_tokens,
+      temperature_default: body.temperature_default,
+      fallback_model_id: body.fallback_model_id,
+      is_active: body.is_active !== undefined ? (body.is_active ? 1 : 0) : undefined,
+    });
+
+    if (!model) {
+      return c.json({ success: false, error: 'Model not found' }, 404);
+    }
+
+    return c.json({
+      success: true,
+      data: model,
+      message: 'Model updated successfully',
+    });
+  } catch (error) {
+    console.error('Failed to update model:', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to update model',
+    }, 500);
+  }
+});
+
+// Set model as primary for its purpose
+app.put('/api/admin/models/:id/primary', async (c) => {
+  const id = c.req.param('id');
+
+  try {
+    const model = await setModelAsPrimary(c.env.DB, id);
+
+    if (!model) {
+      return c.json({ success: false, error: 'Model not found' }, 404);
+    }
+
+    return c.json({
+      success: true,
+      data: model,
+      message: `Model set as primary for ${model.purpose}`,
+    });
+  } catch (error) {
+    console.error('Failed to set model as primary:', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to set model as primary',
+    }, 500);
+  }
+});
+
+// Get model cost estimation
+app.post('/api/admin/models/estimate-cost', async (c) => {
+  const body = await c.req.json();
+  const { purpose, input_tokens, output_tokens, image_count } = body;
+
+  if (!purpose) {
+    return c.json({ success: false, error: 'purpose is required' }, 400);
+  }
+
+  try {
+    const model = await getPrimaryModelForPurpose(c.env.DB, purpose);
+    if (!model) {
+      return c.json({ success: false, error: 'No model found for purpose' }, 404);
+    }
+
+    let cost = 0;
+    if (model.cost_per_1k_tokens && (input_tokens || output_tokens)) {
+      cost += ((input_tokens || 0) + (output_tokens || 0)) / 1000 * model.cost_per_1k_tokens;
+    }
+    if (model.cost_per_image && image_count) {
+      cost += image_count * model.cost_per_image;
+    }
+
+    return c.json({
+      success: true,
+      data: {
+        model: model.display_name,
+        purpose,
+        estimated_cost: cost,
+        breakdown: {
+          token_cost: model.cost_per_1k_tokens ? ((input_tokens || 0) + (output_tokens || 0)) / 1000 * model.cost_per_1k_tokens : 0,
+          image_cost: model.cost_per_image && image_count ? image_count * model.cost_per_image : 0,
+        },
+      },
+    });
+  } catch (error) {
+    console.error('Failed to estimate cost:', error);
+    return c.json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to estimate cost',
+    }, 500);
+  }
+});
 
 export default app;

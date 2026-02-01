@@ -11,18 +11,21 @@ account_id = "30889833b758289ed11d528faad9b6fb"
 binding = "DB"
 database_name = "redesign-db"
 database_id = "61e60d27-3f5d-4390-b1f0-05b8d5821524"
+preview_database_id = "0d47e37a-1e26-4f42-9f35-33fc15f425cc"
 
 # R2 Bucket
 [[r2_buckets]]
 binding = "ASSETS"
 bucket_name = "redesign-assets"
+preview_bucket_name = "redesign-assets-preview"
 
 # KV Namespace
 [[kv_namespaces]]
 binding = "CACHE"
 id = "5587f4dae6db4767b790dcfc69f4fa87"
+preview_id = "daa32c799f9e44ad80a1941d4f320d47"
 
-# Browser Rendering
+# Browser Rendering (note: not supported in --local mode, use --remote for full functionality)
 [browser]
 binding = "BROWSER"
 
@@ -33,5 +36,6 @@ CF_ACCOUNT_ID = "30889833b758289ed11d528faad9b6fb"
 
 # Secrets (set via wrangler secret put):
 # - OPENROUTER_API_KEY
+# - NANOBANANA_API_KEY (Google Gemini Image API for AI image generation)
 # - CF_API_TOKEN
 # - API_SECRET_KEY

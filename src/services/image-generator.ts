@@ -1,17 +1,25 @@
 /**
- * AI Image Generation Service using Replicate
+ * AI Image Generation Service
+ * Primary: Nano Banana Pro (Google Gemini Image)
+ * Fallback: Replicate Flux
+ *
+ * Enhanced with Skills Integration for improved prompt quality
  */
 
-const REPLICATE_API_URL = 'https://api.replicate.com/v1/predictions';
+import type { SkillsService } from './skills-service';
+import { createPromptCompiler, type ImagePromptContext } from './prompt-compiler';
 
-// Flux Schnell - Fast, high quality
+const REPLICATE_API_URL = 'https://api.replicate.com/v1/predictions';
+const NANOBANANA_API_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/images/generations';
+
+// Flux Schnell - Fast, high quality (fallback)
 const FLUX_MODEL = 'black-forest-labs/flux-schnell';
-const FLUX_VERSION = 'bf53bdb93d739c9c915091f7b22f78e6e4d65383b0a1d7a9e3e6e3e6e3e6e3e6';
 
 interface GeneratedImage {
   url: string;
   type: 'hero' | 'product' | 'team' | 'about' | 'general';
   prompt: string;
+  skillEnhanced?: boolean;
 }
 
 interface ImageGenerationRequest {
@@ -19,23 +27,77 @@ interface ImageGenerationRequest {
   businessName: string;
   businessType: string;
   description?: string;
+  brandColors?: string[];
+  stylePreset?: string;
+}
+
+interface ImageGenerationOptions {
+  skillsService?: SkillsService;
+  projectId?: string;
 }
 
 /**
- * Generate images using Replicate's Flux model
+ * Generate images using Nano Banana Pro (primary) or Replicate Flux (fallback)
+ * Enhanced with skill-based prompt compilation for improved quality
  */
 export async function generateImages(
   apiKey: string,
   requests: ImageGenerationRequest[],
   r2Bucket: R2Bucket,
-  projectId: string
+  projectId: string,
+  nanoBananaKey?: string,
+  options?: ImageGenerationOptions
 ): Promise<GeneratedImage[]> {
   const results: GeneratedImage[] = [];
 
+  // Create prompt compiler if skills service provided
+  const promptCompiler = options?.skillsService
+    ? createPromptCompiler(options.skillsService)
+    : null;
+
   for (const request of requests.slice(0, 5)) { // Limit to 5 images
     try {
-      const prompt = buildImagePrompt(request);
-      const imageUrl = await generateSingleImage(apiKey, prompt);
+      let prompt: string;
+      let skillEnhanced = false;
+
+      // Use skill-enhanced prompt if available
+      if (promptCompiler) {
+        try {
+          const context: ImagePromptContext = {
+            type: request.type,
+            businessName: request.businessName,
+            businessType: request.businessType,
+            description: request.description,
+            brandColors: request.brandColors,
+            stylePreset: request.stylePreset,
+          };
+          prompt = await promptCompiler.compileImagePrompt(context);
+          skillEnhanced = true;
+          console.log(`[ImageGen] Using skill-enhanced prompt for ${request.type}`);
+        } catch (e) {
+          console.warn(`[ImageGen] Skill compilation failed, using default:`, e);
+          prompt = buildImagePrompt(request);
+        }
+      } else {
+        prompt = buildImagePrompt(request);
+      }
+
+      let imageUrl: string | null = null;
+
+      // Try Nano Banana Pro first (better quality, ~$0.05/image)
+      if (nanoBananaKey) {
+        try {
+          imageUrl = await generateWithNanoBanana(nanoBananaKey, prompt, request.type);
+          console.log(`[ImageGen] Nano Banana success for ${request.type}`);
+        } catch (e) {
+          console.warn(`[ImageGen] Nano Banana failed, trying Replicate:`, e);
+        }
+      }
+
+      // Fallback to Replicate Flux
+      if (!imageUrl && apiKey) {
+        imageUrl = await generateSingleImage(apiKey, prompt);
+      }
 
       if (imageUrl) {
         // Store in R2
@@ -49,10 +111,25 @@ export async function generateImages(
           });
 
           results.push({
-            url: imageUrl, // Use Replicate URL directly (temporary)
+            url: imageUrl,
             type: request.type,
             prompt,
+            skillEnhanced,
           });
+
+          // Track skill usage if available
+          if (skillEnhanced && options?.skillsService && options?.projectId) {
+            try {
+              await options.skillsService.trackUsage(
+                options.projectId,
+                'skill_nanobanana',
+                'image_gen'
+              );
+            } catch (e) {
+              // Non-critical, just log
+              console.warn('[ImageGen] Failed to track skill usage:', e);
+            }
+          }
         }
       }
     } catch (e) {
@@ -61,6 +138,134 @@ export async function generateImages(
   }
 
   return results;
+}
+
+/**
+ * Generate image using Nano Banana Pro (Google Gemini Image)
+ */
+async function generateWithNanoBanana(
+  apiKey: string,
+  prompt: string,
+  type: string
+): Promise<string> {
+  // Determine aspect ratio based on type
+  const aspectRatios: Record<string, string> = {
+    hero: '1792x1024',
+    product: '1024x1024',
+    team: '1024x1792',
+    about: '1792x1024',
+    general: '1024x1024',
+  };
+
+  const response = await fetch(NANOBANANA_API_URL, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: 'gemini-2.0-flash-exp-image-generation',
+      prompt: prompt,
+      n: 1,
+      size: aspectRatios[type] || '1024x1024',
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`Nano Banana API error: ${response.status} - ${errorText}`);
+  }
+
+  const data = await response.json() as { data: Array<{ url?: string; b64_json?: string }> };
+
+  if (data.data[0]?.url) {
+    return data.data[0].url;
+  } else if (data.data[0]?.b64_json) {
+    return `data:image/png;base64,${data.data[0].b64_json}`;
+  }
+
+  throw new Error('No image in Nano Banana response');
+}
+
+/**
+ * Generate hero image with learned design patterns
+ * Enhanced with skills-based prompt templates
+ */
+export async function generateEnhancedHeroImage(
+  apiKey: string,
+  businessName: string,
+  businessType: string,
+  brandColors: string[],
+  designPatterns?: {
+    style?: string;
+    mood?: string;
+    elements?: string[];
+  },
+  skillsService?: SkillsService
+): Promise<string | null> {
+  const primaryColor = brandColors[0] || '#6366F1';
+  const secondaryColor = brandColors[1] || '#1E293B';
+
+  let prompt: string;
+
+  // Try to use skill-enhanced prompt
+  if (skillsService) {
+    try {
+      const promptCompiler = createPromptCompiler(skillsService);
+      prompt = await promptCompiler.compileImagePrompt({
+        type: 'hero',
+        businessName,
+        businessType,
+        brandColors,
+        stylePreset: designPatterns?.style,
+        additionalContext: designPatterns?.elements?.join(', '),
+      });
+      console.log('[ImageGen] Using skill-enhanced hero prompt');
+    } catch (e) {
+      console.warn('[ImageGen] Skill compilation failed for hero, using default');
+      prompt = buildEnhancedHeroPrompt(businessName, businessType, brandColors, designPatterns);
+    }
+  } else {
+    prompt = buildEnhancedHeroPrompt(businessName, businessType, brandColors, designPatterns);
+  }
+
+  try {
+    return await generateWithNanoBanana(apiKey, prompt, 'hero');
+  } catch (e) {
+    console.error('[ImageGen] Enhanced hero generation failed:', e);
+    return null;
+  }
+}
+
+/**
+ * Build enhanced hero prompt (fallback when skills unavailable)
+ */
+function buildEnhancedHeroPrompt(
+  businessName: string,
+  businessType: string,
+  brandColors: string[],
+  designPatterns?: {
+    style?: string;
+    mood?: string;
+    elements?: string[];
+  }
+): string {
+  const primaryColor = brandColors[0] || '#6366F1';
+  const secondaryColor = brandColors[1] || '#1E293B';
+
+  const styleGuide = designPatterns?.style || 'modern minimalist';
+  const mood = designPatterns?.mood || 'professional';
+  const elements = designPatterns?.elements?.join(', ') || 'abstract geometric shapes, glass morphism elements';
+
+  return `Professional hero image for ${businessType} website called "${businessName}",
+    ${styleGuide} web design aesthetic, clean composition,
+    negative space on left side for text overlay,
+    ${mood} atmosphere, brand colors ${primaryColor} and ${secondaryColor},
+    featuring ${elements},
+    gradient background transitioning from ${primaryColor} to darker shade,
+    16:9 aspect ratio, publication-ready quality,
+    modern corporate photography style, studio lighting,
+    similar to Stripe, Linear, or Vercel website aesthetics`;
 }
 
 /**

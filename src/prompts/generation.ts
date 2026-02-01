@@ -14,6 +14,17 @@ interface WhiteLabelOptions {
 }
 
 /**
+ * Skill content for prompt injection
+ */
+interface SkillContent {
+  cssPatterns?: string;
+  humanDesignChecklist?: string[];
+  avoidPhrases?: string[];
+  animationScripts?: string;
+  conversionChecklist?: string[];
+}
+
+/**
  * Enhanced System Prompt - Expert Design Skills
  * Based on elite design references: Awwwards, SiteInspire, Apple HIG, Material Design
  */
@@ -81,11 +92,13 @@ export const GENERATION_SYSTEM_PROMPT = `You are an expert product designer, UX 
 
 /**
  * Generate HTML creation prompt - UX-Driven Design with Conversion Focus
+ * Enhanced with skill content injection for premium quality
  */
 export function getGenerationPrompt(
   analysis: AnalysisResult,
   originalImages?: ImageAsset[],
-  whiteLabel?: WhiteLabelOptions
+  whiteLabel?: WhiteLabelOptions,
+  skillContent?: SkillContent
 ): string {
   const logoInstruction = analysis.branding?.logoUrl && analysis.branding.logoUrl !== 'SVG_INLINE_LOGO'
     ? `ORIGINAL LOGO: <img src="${analysis.branding.logoUrl}" alt="${analysis.business.name} Logo" class="h-10 w-auto">`
@@ -325,6 +338,8 @@ ${whiteLabel?.enabled ? `
 ${whiteLabel.companyName ? `- Attribution (if needed): "${whiteLabel.companyName}"` : ''}
 ` : ''}
 
+${skillContent ? buildSkillContentSection(skillContent) : ''}
+
 ---
 
 ## OUTPUT
@@ -332,6 +347,72 @@ ${whiteLabel.companyName ? `- Attribution (if needed): "${whiteLabel.companyName
 Return ONLY the complete HTML document starting with <!DOCTYPE html>.
 No explanations, no markdown code blocks.
 Every design decision should follow the UX principles above.`;
+}
+
+/**
+ * Build skill content section for premium design
+ */
+function buildSkillContentSection(skillContent: SkillContent): string {
+  const sections: string[] = [];
+
+  // Human design requirements
+  if (skillContent.humanDesignChecklist && skillContent.humanDesignChecklist.length > 0) {
+    sections.push(`
+## HUMAN DESIGN REQUIREMENTS (Anti-AI Look)
+
+Apply these techniques to avoid a generic, AI-generated appearance:
+
+### Visual Authenticity Checklist:
+${skillContent.humanDesignChecklist.map(item => `- [ ] ${item}`).join('\n')}`);
+  }
+
+  // Phrases to avoid
+  if (skillContent.avoidPhrases && skillContent.avoidPhrases.length > 0) {
+    sections.push(`
+### AVOID These AI-Sounding Phrases:
+${skillContent.avoidPhrases.map(phrase => `- ✗ "${phrase}"`).join('\n')}
+
+### Use Instead:
+- Specific numbers (e.g., "1,042,847 customers" not "1M+")
+- First-person voice where appropriate
+- Testimonials with personality and specific results
+- Real contact information from the source`);
+  }
+
+  // CSS patterns
+  if (skillContent.cssPatterns) {
+    sections.push(`
+## PREMIUM CSS PATTERNS
+
+Include these CSS patterns in your \`<style>\` section for award-winning quality:
+
+\`\`\`css
+${skillContent.cssPatterns}
+\`\`\``);
+  }
+
+  // Animation scripts
+  if (skillContent.animationScripts) {
+    sections.push(`
+## ANIMATION SCRIPTS
+
+Include this JavaScript before \`</body>\` for premium interactions:
+
+\`\`\`javascript
+${skillContent.animationScripts}
+\`\`\``);
+  }
+
+  // Conversion checklist
+  if (skillContent.conversionChecklist && skillContent.conversionChecklist.length > 0) {
+    sections.push(`
+## CONVERSION CHECKLIST
+
+Ensure these elements are present:
+${skillContent.conversionChecklist.map(item => `- [ ] ${item}`).join('\n')}`);
+  }
+
+  return sections.join('\n\n---\n');
 }
 
 /**

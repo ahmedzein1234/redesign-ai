@@ -2,10 +2,14 @@
  * Template-Based Generator
  * Uses pre-built, validated HTML templates with AI-generated content
  * Much more reliable than generating HTML from scratch
+ *
+ * Enhanced with Skills Integration for premium effects
  */
 
 import { generateTechTemplate, type TemplateData } from '../templates/base-template';
 import type { AnalysisResult } from '../types';
+import type { SkillsService } from './skills-service';
+import { createPromptCompiler, type PromptCompiler } from './prompt-compiler';
 
 const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
 // Use Google Gemini Flash for content generation - fast, cheap, and reliable
@@ -16,6 +20,11 @@ interface ImageAsset {
   type: 'logo' | 'hero' | 'product' | 'team' | 'general';
   alt?: string;
   upscaledUrl?: string;
+}
+
+interface TemplateGeneratorOptions {
+  skillsService?: SkillsService;
+  enablePremiumEffects?: boolean;
 }
 
 interface GeneratedContent {
@@ -93,12 +102,14 @@ const STYLE_CONFIGS: Record<string, {
 
 /**
  * Generate website using template + AI content
+ * Enhanced with Skills Integration for premium effects
  */
 export async function generateFromTemplate(
   apiKey: string,
   analysis: AnalysisResult,
   images?: ImageAsset[],
-  stylePreset: string = 'tech'
+  stylePreset: string = 'tech',
+  options?: TemplateGeneratorOptions
 ): Promise<string> {
   // Step 1: Generate compelling content using AI
   const content = await generateContent(apiKey, analysis);
@@ -109,7 +120,31 @@ export async function generateFromTemplate(
   // Step 3: Get style config
   const styleConfig = STYLE_CONFIGS[stylePreset] || STYLE_CONFIGS.modern;
 
-  // Step 4: Build template data with style-aware defaults
+  // Step 4: Get premium effects from skills if available
+  let premiumCSS = '';
+  let premiumScripts = '';
+  let premiumCDNs = '';
+
+  if (options?.skillsService && options?.enablePremiumEffects !== false) {
+    try {
+      const promptCompiler = createPromptCompiler(options.skillsService);
+
+      // Get CSS patterns from skills
+      premiumCSS = await promptCompiler.getCSSPatterns(stylePreset);
+
+      // Get animation scripts from skills
+      premiumScripts = await promptCompiler.getAnimationScripts(stylePreset);
+
+      // Add GSAP CDN links for premium animations
+      premiumCDNs = getPremiumCDNLinks(stylePreset);
+
+      console.log('[TemplateGen] Premium effects loaded from skills');
+    } catch (e) {
+      console.warn('[TemplateGen] Failed to load premium effects:', e);
+    }
+  }
+
+  // Step 5: Build template data with style-aware defaults
   const templateData: TemplateData = {
     businessName: analysis.business.name,
     tagline: content.headline,
@@ -137,7 +172,7 @@ export async function generateFromTemplate(
     })),
   };
 
-  // Step 5: Generate HTML from template based on style
+  // Step 6: Generate HTML from template based on style
   let html: string;
 
   if (styleConfig.colorScheme === 'dark') {
@@ -148,8 +183,277 @@ export async function generateFromTemplate(
     html = generateLightTemplate(templateData, stylePreset);
   }
 
-  // Step 6: Validate and return
+  // Step 7: Inject premium effects if available
+  if (premiumCSS || premiumScripts || premiumCDNs) {
+    html = injectPremiumEffects(html, premiumCSS, premiumScripts, premiumCDNs, stylePreset);
+  }
+
+  // Step 8: Validate and return
   return validateHtml(html);
+}
+
+/**
+ * Get CDN links for premium animation libraries
+ */
+function getPremiumCDNLinks(stylePreset: string): string {
+  const cdns: string[] = [
+    // GSAP for professional animations
+    '<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" defer></script>',
+    '<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js" defer></script>',
+  ];
+
+  // Add Vanta.js for tech/bold presets (3D backgrounds)
+  if (stylePreset === 'tech' || stylePreset === 'bold') {
+    cdns.push('<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r134/three.min.js" defer></script>');
+    cdns.push('<script src="https://cdn.jsdelivr.net/npm/vanta@latest/dist/vanta.net.min.js" defer></script>');
+  }
+
+  return cdns.join('\n  ');
+}
+
+/**
+ * Inject premium effects into HTML
+ */
+function injectPremiumEffects(
+  html: string,
+  premiumCSS: string,
+  premiumScripts: string,
+  premiumCDNs: string,
+  stylePreset: string
+): string {
+  // Inject CDN links before </head>
+  if (premiumCDNs) {
+    html = html.replace('</head>', `  ${premiumCDNs}\n</head>`);
+  }
+
+  // Inject premium CSS before </style> or create new style block
+  if (premiumCSS) {
+    const humanDesignCSS = getHumanDesignCSS(stylePreset);
+    const fullCSS = `${humanDesignCSS}\n${premiumCSS}`;
+
+    if (html.includes('</style>')) {
+      // Find the last </style> and inject before it
+      const lastStyleIndex = html.lastIndexOf('</style>');
+      html = html.slice(0, lastStyleIndex) + `\n    /* Premium Effects */\n    ${fullCSS}\n  ` + html.slice(lastStyleIndex);
+    } else {
+      // Add new style block before </head>
+      html = html.replace('</head>', `  <style>\n    /* Premium Effects */\n    ${fullCSS}\n  </style>\n</head>`);
+    }
+  }
+
+  // Inject premium scripts before </body>
+  if (premiumScripts) {
+    const gsapAnimations = getGSAPAnimations(stylePreset);
+    const fullScripts = `
+  <script>
+    // Premium Effects - Human Design Touches
+    document.addEventListener('DOMContentLoaded', function() {
+      ${premiumScripts}
+
+      ${gsapAnimations}
+    });
+  </script>`;
+
+    html = html.replace('</body>', `${fullScripts}\n</body>`);
+  } else {
+    // Even without skill scripts, add default GSAP animations
+    const defaultAnimations = getGSAPAnimations(stylePreset);
+    if (defaultAnimations) {
+      const defaultScript = `
+  <script>
+    // GSAP Scroll Animations
+    document.addEventListener('DOMContentLoaded', function() {
+      if (typeof gsap !== 'undefined' && typeof ScrollTrigger !== 'undefined') {
+        gsap.registerPlugin(ScrollTrigger);
+        ${defaultAnimations}
+      }
+    });
+  </script>`;
+      html = html.replace('</body>', `${defaultScript}\n</body>`);
+    }
+  }
+
+  return html;
+}
+
+/**
+ * Get human design CSS patterns (anti-AI look)
+ */
+function getHumanDesignCSS(stylePreset: string): string {
+  // Noise texture overlay for organic feel
+  const noiseTexture = `
+    /* Noise texture overlay - adds organic warmth */
+    body::before {
+      content: '';
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0.03;
+      pointer-events: none;
+      z-index: 9999;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+    }`;
+
+  // Float animation for subtle movement
+  const floatAnimation = `
+    /* Gentle float animation */
+    @keyframes float {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-10px); }
+    }
+    .float-animation {
+      animation: float 6s ease-in-out infinite;
+    }`;
+
+  // Lift hover effect for cards
+  const liftHover = `
+    /* Lift on hover */
+    .lift-hover {
+      transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease;
+    }
+    .lift-hover:hover {
+      transform: translateY(-8px);
+      box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.15);
+    }`;
+
+  let styleSpecificCSS = '';
+
+  // Glassmorphism for tech/modern presets
+  if (stylePreset === 'tech' || stylePreset === 'modern') {
+    styleSpecificCSS += `
+    /* Glassmorphism effect */
+    .glass {
+      background: rgba(255, 255, 255, 0.1);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }`;
+  }
+
+  // Glow effect for tech/bold presets
+  if (stylePreset === 'tech' || stylePreset === 'bold') {
+    styleSpecificCSS += `
+    /* Glow effect on buttons */
+    .glow-hover:hover {
+      box-shadow: 0 0 30px var(--primary-color, #7C3AED);
+    }`;
+  }
+
+  // Stagger reveal animation
+  const staggerReveal = `
+    /* Stagger reveal for sections */
+    .reveal {
+      opacity: 0;
+      transform: translateY(30px);
+    }
+    .reveal.active {
+      opacity: 1;
+      transform: translateY(0);
+      transition: opacity 0.6s ease, transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }`;
+
+  return `${noiseTexture}\n${floatAnimation}\n${liftHover}\n${styleSpecificCSS}\n${staggerReveal}`;
+}
+
+/**
+ * Get GSAP animations based on style preset
+ */
+function getGSAPAnimations(stylePreset: string): string {
+  // Base GSAP animations
+  const baseAnimations = `
+        // Staggered reveal for sections
+        gsap.utils.toArray('section').forEach((section, i) => {
+          const elements = section.querySelectorAll('h2, h3, p, .grid > div, form');
+          gsap.from(elements, {
+            scrollTrigger: {
+              trigger: section,
+              start: 'top 80%',
+              toggleActions: 'play none none reverse'
+            },
+            y: 50,
+            opacity: 0,
+            duration: 0.8,
+            stagger: 0.1,
+            ease: 'back.out(1.7)'
+          });
+        });
+
+        // Hero section entrance
+        gsap.from('header', { y: -100, opacity: 0, duration: 1, ease: 'power3.out' });
+        gsap.from('main > section:first-child h1', { y: 50, opacity: 0, duration: 1, delay: 0.3, ease: 'back.out(1.7)' });
+        gsap.from('main > section:first-child p', { y: 30, opacity: 0, duration: 0.8, delay: 0.5, ease: 'power2.out' });
+        gsap.from('main > section:first-child a', { y: 20, opacity: 0, duration: 0.6, delay: 0.7, stagger: 0.1, ease: 'power2.out' });`;
+
+  let styleSpecificAnimations = '';
+
+  // Add magnetic button effect for tech preset
+  if (stylePreset === 'tech' || stylePreset === 'bold') {
+    styleSpecificAnimations += `
+
+        // Magnetic buttons
+        document.querySelectorAll('a[href="#contact"]').forEach(btn => {
+          btn.addEventListener('mousemove', (e) => {
+            const rect = btn.getBoundingClientRect();
+            const x = e.clientX - rect.left - rect.width / 2;
+            const y = e.clientY - rect.top - rect.height / 2;
+            gsap.to(btn, { x: x * 0.3, y: y * 0.3, duration: 0.3 });
+          });
+          btn.addEventListener('mouseleave', () => {
+            gsap.to(btn, { x: 0, y: 0, duration: 0.5, ease: 'elastic.out(1, 0.3)' });
+          });
+        });`;
+  }
+
+  // Add parallax effect for luxury/modern presets
+  if (stylePreset === 'luxury' || stylePreset === 'modern') {
+    styleSpecificAnimations += `
+
+        // Subtle parallax on hero image
+        const heroImg = document.querySelector('main > section:first-child img');
+        if (heroImg) {
+          gsap.to(heroImg, {
+            scrollTrigger: {
+              trigger: heroImg,
+              start: 'top bottom',
+              end: 'bottom top',
+              scrub: 1
+            },
+            y: -50,
+            ease: 'none'
+          });
+        }`;
+  }
+
+  // Add Vanta.js background for tech preset
+  if (stylePreset === 'tech') {
+    styleSpecificAnimations += `
+
+        // Vanta.js animated background
+        if (typeof VANTA !== 'undefined') {
+          const heroSection = document.querySelector('main > section:first-child');
+          if (heroSection) {
+            VANTA.NET({
+              el: heroSection,
+              mouseControls: true,
+              touchControls: true,
+              gyroControls: false,
+              minHeight: 200.00,
+              minWidth: 200.00,
+              scale: 1.00,
+              scaleMobile: 1.00,
+              color: 0x7C3AED,
+              backgroundColor: 0x0F172A,
+              points: 10.00,
+              maxDistance: 20.00,
+              spacing: 16.00
+            });
+          }
+        }`;
+  }
+
+  return baseAnimations + styleSpecificAnimations;
 }
 
 /**
