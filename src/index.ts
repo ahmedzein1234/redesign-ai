@@ -689,6 +689,10 @@ async function processRedesignSync(
       // Template-based generation: uses pre-built HTML templates with AI-generated content
       // This produces more reliable, validated output than from-scratch generation
       console.log(`Using template-based generation for style: ${stylePreset}`);
+
+      // Create skills service for premium effects
+      const skillsService = new SkillsService(env.DB, env.CACHE);
+
       html = await generateFromTemplate(
         env.OPENROUTER_API_KEY,
         analysis,
@@ -698,7 +702,11 @@ async function processRedesignSync(
           alt: img.alt,
           upscaledUrl: img.upscaledUrl,
         })),
-        stylePreset
+        stylePreset,
+        {
+          skillsService,
+          enablePremiumEffects: true,
+        }
       );
     } catch (templateError) {
       // Fallback to traditional AI generation if template fails
@@ -720,6 +728,7 @@ async function processRedesignSync(
       // Use template-based generation for variants too
       let variantHtml: string;
       try {
+        const skillsService = new SkillsService(env.DB, env.CACHE);
         variantHtml = await generateFromTemplate(
           env.OPENROUTER_API_KEY,
           analysis,
@@ -729,7 +738,11 @@ async function processRedesignSync(
             alt: img.alt,
             upscaledUrl: img.upscaledUrl,
           })),
-          altStyle
+          altStyle,
+          {
+            skillsService,
+            enablePremiumEffects: true,
+          }
         );
       } catch {
         // Fallback to AI generation
